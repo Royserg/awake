@@ -62,7 +62,8 @@ started.
   therefore processed on a periodic main-thread task rather than by the
   remaining-time query.
 - Tray refresh copies an application-state snapshot before locking display
-  state. The cached activation flag changes only after the icon update succeeds.
+  state. The cached (activation, glyph) icon key changes only after the icon
+  update succeeds.
 - The disabled status menu item shows `○ Off` when inactive and `● Awake (m)`
   or `● Awake (h:mm)` for elapsed whole minutes when active. Without timer
   metadata the timer item reads `Set Timer`; otherwise it shows `Timer: Xm`,
@@ -71,7 +72,14 @@ started.
 - Menu labels are set only when their computed text changes. Their caches are
   updated before `set_text`, whose error is ignored, so an identical label is
   not retried until its computed text changes. Failed icon updates leave the
-  cached activation flag unchanged and can be retried on a later refresh.
+  cached icon key unchanged and can be retried on a later refresh.
+- [tray_theme.rs](./tray_theme.rs) selects the tray glyph from
+  [icons-tray](../icons-tray): `on-*`/`off-*` for active/inactive, `*-white`
+  for dark and `*-black` for light backgrounds. Windows reads the taskbar
+  theme (`HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`,
+  `SystemUsesLightTheme`; missing means dark) on each refresh, so a theme
+  change shows within about one second. macOS always uses the black glyph as a
+  template image, which the menu bar tints. Linux always uses the white glyph.
 - Closing `main` hides it and preserves the updater owner. Closing the timer or
   preview controller is allowed; preview close ends its passive surface. Transient
   overlay destruction is allowed. Closing/tray events never mutate update state.
@@ -86,8 +94,8 @@ started.
   releases a stopped handle again on the next start of the same instance.
   Transition failures are returned as strings to command callers.
 - Activation and timer commands request tray refreshes; refreshes update menu
-  text and may replace the tray icon using embedded on/off PNG assets. Icon
-  decoding failure panics.
+  text and may replace the tray icon using embedded PNG assets. Icon decoding
+  failure panics.
 - Setup refreshes the tray and starts the periodic timer/refresh worker.
 - A left-button release on the tray toggles activation. A right-button press
   refreshes it. Toggle failures are printed to stderr. The timer menu opens the
