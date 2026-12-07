@@ -1,8 +1,9 @@
 mod patrol;
+mod sleep_guard;
 mod startup_presentation;
 mod tray_theme;
 
-use nosleep::{NoSleep, NoSleepType};
+use sleep_guard::SleepGuard;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{
@@ -115,19 +116,19 @@ fn open_timer_window_internal(app: tauri::AppHandle) {
 
 struct AppState {
     no_sleep_active: bool,
-    no_sleep: NoSleep,
+    sleep_guard: SleepGuard,
     activated_at: Option<Instant>,
     timer_duration: Option<Duration>,
 }
 
 impl AppState {
     fn new() -> Self {
-        let mut no_sleep = NoSleep::new().unwrap();
-        no_sleep
-            .start(NoSleepType::PreventUserIdleDisplaySleep)
-            .expect("Failed to start NoSleep");
+        let mut sleep_guard = SleepGuard::new();
+        sleep_guard
+            .start()
+            .expect("Failed to start sleep prevention");
         Self {
-            no_sleep,
+            sleep_guard,
             no_sleep_active: true,
             activated_at: Some(Instant::now()),
             timer_duration: None,
@@ -136,9 +137,7 @@ impl AppState {
 
     fn activate(&mut self) -> Result<(), String> {
         if !self.no_sleep_active {
-            self.no_sleep
-                .start(NoSleepType::PreventUserIdleDisplaySleep)
-                .map_err(|error| error.to_string())?;
+            self.sleep_guard.start()?;
             self.no_sleep_active = true;
             self.activated_at = Some(Instant::now());
             self.timer_duration = None;
@@ -148,7 +147,7 @@ impl AppState {
 
     fn deactivate(&mut self) -> Result<(), String> {
         if self.no_sleep_active {
-            self.no_sleep.stop().map_err(|error| error.to_string())?;
+            self.sleep_guard.stop()?;
         }
         self.no_sleep_active = false;
         self.activated_at = None;
@@ -570,8 +569,8 @@ pub fn run() {
         });
 }
 
-// Exercise the real sleep inhibitor on macOS without launching the UI or updater.
-#[cfg(all(test, target_os = "macos"))]
+// Exercise the real sleep inhibitor without launching the UI or updater.
+#[cfg(all(test, any(target_os = "macos", windows)))]
 mod tests {
     use super::*;
 
@@ -644,5 +643,26 @@ mod tests {
         assert!(state.no_sleep_active);
         assert!(state.timer_duration.is_none());
         state.deactivate().unwrap();
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    // nosleep-windows 0.2.1 failed every start after the first stop with
+    // ERROR_NOT_SUPPORTED, so Awake could not be switched on again.
+    #[test]
+    fn can_switch_on_again_after_each_switch_off() {
+        let mut state = AppState::new();
+        assert!(state.no_sleep_active);
+        for _ in 0..2 {
+            state.deactivate().unwrap();
+            assert!(!state.no_sleep_active);
+            state.activate().unwrap();
+            assert!(state.no_sleep_active);
+        }
+        state.deactivate().unwrap();
+        assert!(!state.no_sleep_active);
     }
 }

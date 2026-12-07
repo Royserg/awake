@@ -32,8 +32,12 @@ that camelCase argument to the Rust `duration_ms` parameter. Optional remaining
 time is serialized as a number or `null` for JavaScript callers.
 
 `AppState`, `StateSnapshot`, tray display state, and their helper functions are
-internal implementation details. `AppState` owns the `NoSleep` instance,
+internal implementation details. `AppState` owns the `SleepGuard`,
 activation flag, monotonic activation timestamp, and optional timer duration.
+[sleep_guard.rs](./sleep_guard.rs) acquires a new native request on each start
+and releases it completely on each successful stop, so start and stop can
+repeat any number of times. A failed stop keeps the request and the guard stays
+started.
 
 ## Invariants
 
@@ -82,8 +86,13 @@ activation flag, monotonic activation timestamp, and optional timer duration.
 
 ## Side Effects
 
-- Native `NoSleep` start/stop operations control prevention of user-idle display
-  sleep. Transition failures are returned as strings to command callers.
+- Sleep-guard start/stop operations control prevention of user-idle display
+  sleep. On Windows the guard sets `PowerRequestSystemRequired` and
+  `PowerRequestDisplayRequired` on one power request, then clears both and
+  closes the handle on stop; a failed start releases what it created. On macOS
+  and Linux each activation uses a new `nosleep` instance, because nosleep
+  releases a stopped handle again on the next start of the same instance.
+  Transition failures are returned as strings to command callers.
 - Activation and timer commands request tray refreshes; refreshes update menu
   text and may replace the tray icon using embedded PNG assets. Icon decoding
   failure panics.
@@ -107,17 +116,18 @@ From the repository root:
 cargo test --manifest-path src-tauri/Cargo.toml --locked --lib
 ```
 
-The current regression tests are enabled only on macOS and exercise the real
+The current regression tests run on macOS and Windows and exercise the real
 sleep inhibitor without launching the UI or updater. They cover repeated timer
-expiry/reactivation, manual toggles, timer replacement, and cancellation. A test
-run on another platform does not execute those macOS-only cases. Native tray
-clicks and window behavior also require a desktop smoke check.
+expiry/reactivation, manual toggles, timer replacement, and cancellation. A
+Windows-only test also switches Awake off and on again repeatedly. A test run on
+Linux does not execute those cases. Native tray clicks and window behavior also
+require a desktop smoke check.
 
 
 ## Native startup presentation
 
 [startup_presentation.rs](./startup_presentation.rs) owns IPC and native UI
-operations, with no `AppState`/NoSleep reference. Its private
+operations, with no `AppState`/`SleepGuard` reference. Its private
 [registry and platform modules](./startup_presentation/README.md) separate
 request/lifetime policy from target-specific compact-show mechanisms. One managed condition-variable worker
 invalidates expired runs before queuing UI cleanup. Preparation and production
