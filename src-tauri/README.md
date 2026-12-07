@@ -30,7 +30,7 @@ and the `awake_lib` library, emitted as `staticlib`, `cdylib`, and `rlib`.
 
 - Cargo and Tauri application versions currently match at `0.3.5`.
 - The runtime depends on Tauri with `tray-icon` and `image-png` features,
-  `nosleep`, and the opener, process, and updater plugins. Plugin initialization
+  `nosleep` on macOS and Linux, and the opener, process, and updater plugins. Plugin initialization
   belongs to the runtime; configuration alone does not grant frontend access.
 - The existing default and desktop capability files target `main`; neither explicitly lists the dynamically
   created `timer` window. Desktop updater and process access comes from the
