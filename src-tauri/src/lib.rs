@@ -1,11 +1,11 @@
 mod patrol;
 mod startup_presentation;
+mod tray_theme;
 
 use nosleep::{NoSleep, NoSleepType};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{
-    image::Image,
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButtonState, TrayIconBuilder, TrayIconEvent},
     Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
@@ -219,7 +219,7 @@ struct MenuItems {
 struct DisplayState {
     last_status_text: String,
     last_timer_text: String,
-    last_no_sleep_active: Option<bool>,
+    last_tray_icon: Option<(bool, tray_theme::Glyph)>,
 }
 
 impl DisplayState {
@@ -227,7 +227,7 @@ impl DisplayState {
         Self {
             last_status_text: String::new(),
             last_timer_text: String::new(),
-            last_no_sleep_active: None,
+            last_tray_icon: None,
         }
     }
 }
@@ -296,6 +296,7 @@ fn refresh_tray(app: &tauri::AppHandle) {
             timer_duration: state.timer_duration,
         }
     };
+    let tray_icon = (snapshot.no_sleep_active, tray_theme::current_glyph());
     let menu_items = app.state::<Arc<MenuItems>>();
     let display_state = app.state::<Arc<Mutex<DisplayState>>>();
     let mut display = display_state.lock().expect("Failed to lock DisplayState");
@@ -305,16 +306,15 @@ fn refresh_tray(app: &tauri::AppHandle) {
     let _ = menu_items.patrol.set_text(patrol_text);
     let _ = menu_items.patrol.set_enabled(enabled);
 
-    if display.last_no_sleep_active != Some(snapshot.no_sleep_active) {
+    if display.last_tray_icon != Some(tray_icon) {
         if let Some(tray) = app.tray_by_id("main") {
-            let icon_bytes: &[u8] = if snapshot.no_sleep_active {
-                include_bytes!("../icons-on/64x64.png")
-            } else {
-                include_bytes!("../icons-off/64x64.png")
-            };
-            let icon = Image::from_bytes(icon_bytes).expect("Failed to decode tray icon");
-            if tray.set_icon(Some(icon)).is_ok() {
-                display.last_no_sleep_active = Some(snapshot.no_sleep_active);
+            let (awake, glyph) = tray_icon;
+            let icon = tray_theme::icon(awake, glyph);
+            if tray
+                .set_icon_with_as_template(Some(icon), tray_theme::IS_TEMPLATE)
+                .is_ok()
+            {
+                display.last_tray_icon = Some(tray_icon);
             }
         }
     }
@@ -477,13 +477,10 @@ pub fn run() {
             // Track display state for change detection
             let display_state = Arc::new(Mutex::new(DisplayState::new()));
 
-            // icons
-            let on_icon_bytes = include_bytes!("../icons-on/64x64.png");
-            let on_icon = Image::from_bytes(on_icon_bytes).unwrap();
-
             // Tauri >= 2.12.5 includes tray-icon's macOS 27 click forwarding fix.
             let tray_builder = TrayIconBuilder::with_id("main")
-                .icon(on_icon)
+                .icon(tray_theme::icon(true, tray_theme::current_glyph()))
+                .icon_as_template(tray_theme::IS_TEMPLATE)
                 .menu(&menu)
                 .show_menu_on_left_click(false);
 
